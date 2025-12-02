@@ -1,84 +1,68 @@
-# TypeScript HBEDF
-TypeScript HBEDF provides functionality for generating deterministic pseudorandom sequences of bytes from human-derived values. A derived seed can be generated from an array of biographic material, and a secret, across four phases: Key, Extract, Shuffle, an Expand. Natively in **TypeScript**, with **ESM** and **CommonJS** compatibility. To get started, install the library:
-```bash
-# Deno
-deno add jsr:@iacobus/hbedf
+# SC_DRBG in TypeScript
+A TypeScript implementation of the **Subset Counter-Based Deterministic Random Bit Generator** (SC_DRBG).
 
-# Node.js
-npm install @iacobus/hbedf
-```
-This is a reference implementation of the **Human-Based Entropy Derivation Function** (HBEDF), from the specification titled *["Deterministic Method of Entropy Derivation from Human Identity and Secrets"](https://gist.github.com/jacobhaap/e8305533628be06fc09754d41a17ee5b)*. The cryptographic keys used across internal derivation phases are [Hierarchical Deterministic Symmetric Keys](https://github.com/jacobhaap/ts-hdsk).
+> This is a new and experimental function that has not undergone any review or audit. In the absence of cryptanalysis, use at your own risk.
 
-# Derive a Seed
-TypeScript/ESM import:
-```ts
-import { hbedf } from "@iacobus/hbedf";
-```
+Provides a deterministic random bit generator that maintains an array of seed material in its internal state (rather than a single seed), allowing each output to be generated from a configurable subset of array elements.
 
-CommonJS require:
-```js
-const { hbedf } = require("@iacobus/hbedf");
-```
-A derived seed can be generated using the `hbedf` function. A synchronous version of this function also exists, as the `hbedfSync` function. For demonstration purposes, the asynchronous version will be used.
+SC_DRBG supports 32 and 64 bit unsigned integers[^1] for the internal counter and other integer values. The byte order for integer encoding and decoding is configurable via different constructors, and an `Endian` enum. Supports commitment of elements from an array of seed material to their positions, lengths, and contents, and configurable rounds of mixing for entropy diffusion across elements. Forward secrecy is provided through continuous state evolution.
 
-## HBEDF Function
-The *HBEDF* function has four input parameters:
-```js
-async function hbedf(h, ibm, secret, opts) {};
-```
-Where:
- - ***h*** is a hash function (*e.g. sha256, sha512*).
- - ***ibm*** is an array of initial biographic information (*e.g. name, date of birth, document number*).
- - ***secret*** is the secret information (*e.g. PIN, passphrase*) used to generate the key used across internal derivation phases.
- - ***opts*** are the options for configuring seed derivation.
-	 - ***path*** is the derivation path used to generate the internal HD key.
-	 - ***schema*** (optional) is the derivation path schema (*uses a default schema when undefined*).
-	 - ***c*** is an iterations count, for the number of HMAC iterations applied to ***ibm*** for strengthening.
-	 - ***mem*** is the target memory cost in MiB applied cumulatively across *Scrypt* invocations during array shuffling.
-	 - ***dsLen*** (optional) is the desired byte length of the derived seed (*default 32*).
+[^1]: The *Number* data type in JavaScript is a is a double-precision 64-bit binary format IEEE 754 value. This cannot safely represent 64 bit integers. For this reason, and for the purposes of this random bit generator, 32 bit integers are emulated through the *Number* data type, enforcing the 32 bit unsigned integer limit, and 64 bit integers are emulated through the *Bigint* data type.
 
-The ***h*** parameter is expected as any compatible hash function ([noble-hashes](https://github.com/paulmillr/noble-hashes) *CHash*). The ***ibm*** parameter is expected as an array of *Uint8Arrays*. The ***secret*** parameter is expected as a *Uint8Array*. The ***opts*** parameter is expected as an *HbedfOpts* object. The *HBEDF* function is asynchronous, and returns a Promise that resolves to a *Uint8Array*. The *hbedfSync* function is synchronous, and returns a *Uint8Array*.
+# Drbg Interface
+The `Drbg` structure represents SC_DRBG. One generic parameter `T` is expected, as the type for all integer values (including the internal counter) as either `number` or `bigint`.
 
-## HbedfOpts Type
-The `HbedfOpts` type is an object containing the derivation path, optional derivation path schema, iterations count, target memory cost, and optional output length.
-```ts
-type HbedfOpts = {
-	path: string;
-	schema?: string;
-	c: number;
-	mem: number;
-	dsLen?: number;
-};
-```
+## Constructors
+An instance of `Drbg` can be initialized via four different constructors, differentiated by integer type and endianness:
+- **newUint32LE**: Uses 32 bit integers (emulated via the *Number* type), with little-endian byte order.
+- **newUint32BE**: Uses 32 bit integers, with big-endian byte order.
+- **newUint64LE**: Uses 64 bit integers (emulated via the *Bigint* type), with little-endian byte order.
+- **newUint64BE**: Uses 64 bit integers, with big-endian byte order.
+
+All constructors create a new instance from an array of seed material, and an optional context string. A boolean value indicating if the seed material should be processed by an initialization function is also expected. When *true*, the seed material will undergo initialization[^2] before the new instance is created, and when *false*, the seed material will directly be used in the new instance.
+
+[^2]: See the [Initialization Function](#initialization-function) section for more details. When an array of seed material undergoes initialization via one of the constructors, the nonce is derived from a hash of the seed material, and one round of mixing is applied.
+
+## Initialization Function
+The initialization function[^3] for arrays of seed material completes two steps to process seed material before creating a new `Drbg` instance:  Committing elements to their properties, and mixing for entropy diffusion. The function expects an array of seed material, optional context string, nonce, number of mixing rounds, and an Endian enum for byte order. In the first step, for each element in the array of seed material, an HMAC is created to commit each element to its position, length, and content. In the second step, the committed elements undergo rounds of mixing to diffuse entropy across elements, using a SHAKE256 sponge "absorb then squeeze" construction.
+
+[^3]: The initialization function is exported as `initialize`. Rather than require the use of generics in the API, two versions of the initialization function are made available as the `uint32` and `uint64` methods.
+
+## Generator Methods
+The `Drbg` generator methods are used to produce random numbers and random bytes. The generator provides forward secrecy by updating the state after each call. One round of mixing is applied, using the last generated bytes in deriving the mixing key, and a new pseudorandom key for the next round is derived. Two variants of each method are supported, one that uses all elements from the array of seed material to seed the generator, and one using a subset of elements to seed the generator, with the subset clamped to the total array length:
+- **fillBytesSubset**: Fills a destination buffer with random bytes, seeded by a subset of elements.
+- **fillBytes**: Fills a destination buffer with random bytes, seeded by all elements.
+- **uint32Subset**: Returns the next random unsigned 32 bit integer, seeded by a subset of elements.
+- **uint32**: Returns the next random unsigned 32 bit integer, seeded by all elements.
+- **uint64Subset**: Returns the next random unsigned 64 bit integer, seeded by a subset of elements.
+- **uint64**: Returns the next random unsigned 64 bit integer, seeded by all elements.
 
 # Example Use
 ```ts
-import { hbedf, type HbedfOpts } from "@iacobus/hbedf";
-import { sha256 } from "@noble/hashes/sha2";
-import { hexToBytes, utf8ToBytes } from "@noble/hashes/utils";
+import { sha3_256 } from "@noble/hashes/sha3.js";
+import { hexToBytes } from "@noble/hashes/utils.js";
+import { sc_drbg } from "sc-drbg";
 
-// Use sha256
-const h = sha256;
+(() => {
+	const seeds = [
+		"456E64204F662054686520576F726C642053756E",
+		"556E6D616B65207468652057696C64204C69676874",
+		"536166652050617373616765",
+		"747261636B6572706C61747A",
+		"3635646179736F66737461746963"
+	];
+	const arr = new Array<Uint8Array>(seeds.length);
+	for (let i = 0; i < seeds.length; i++) {
+		arr[i] = hexToBytes(seeds[i]);
+	}
 
-// Encode the biographic material
-const bio = ["MUSTERMANN", "ERIKA", "L01X00T47", "12081983"];
-const ibm: Uint8Array[] = bio.map((b) => utf8ToBytes(b));
+	const context = "some-random-application";
 
-// Encode a secret from a hex string
-const secret = hexToBytes("54686520696D6D6F7274616C20736E61696C20697320626568696E6420796F75");
+	const drbg = sc_drbg.newUint32LE(sha3_256, arr, context, true);
 
-// Generate a derived seed
-const opts: HbedfOpts = { path: "m/42/0/1/0", c: 10000, mem: 128, dsLen: 64 };
-const ds = await hbedf(h, ibm, secret, opts);
-
-/*
-Uint8Array(64) [
-  198,  79, 202,  89,  94,  30, 208,  96,  11,  39, 108,
-  154, 173, 127,  12,  13, 150, 116, 218, 252, 230, 100,
-   33, 207, 134, 245, 133, 133,  83,  28, 105, 188, 223,
-   20, 139, 117,  61,   9, 208, 229, 116,  94,  37, 112,
-  179, 201,  29, 239, 140, 231, 108, 210, 254,   6, 195,
-  182, 115, 138, 176, 165, 222, 155, 192,   9
-]
-*/
+	const num = drbg.uint32();
+	if (num !== 4076030162) {
+		throw new Error("generator produced unexpected number");
+	}
+})();
 ```
