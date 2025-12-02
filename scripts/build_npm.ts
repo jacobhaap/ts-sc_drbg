@@ -1,9 +1,12 @@
-import { build, emptyDir } from "jsr:@deno/dnt@0.42.1";
+import { build, emptyDir } from "jsr:@deno/dnt@0.42.3";
 
 await emptyDir("./npm");
 
 await build({
-	entryPoints: ["./src/mod.ts"],
+	entryPoints: [
+		"./src/mod.ts",
+		{ name: "./utils", path: "./src/utils.ts" },
+	],
 	outDir: "./npm",
 	shims: {
 		deno: true
@@ -13,27 +16,24 @@ await build({
 		// package.json properties
 		name: Deno.args[0],
 		version: Deno.args[1],
-		description:
-			"Deterministic method of pseudorandom seed derivation from biographic material and secrets.",
+		description: "Subset Counter-Based Pseudorandom Number Generator.",
 		license: "MIT",
-		homepage: "https://gitlab.com/jacobhaap/ts-hbedf#readme",
+		homepage: "https://github.com/jacobhaap/ts-sc_drbg/#readme",
 		repository: {
 			type: "git",
-			url: "git+https://gitlab.com/jacobhaap/ts-hbedf.git"
+			url: "git+https://gitlab.com/jacobhaap/ts-sc_drbg.git"
 		},
 		bugs: {
-			url: "https://gitlab.com/jacobhaap/ts-hbedf/issues"
+			url: "https://github.com/jacobhaap/ts-sc_drbg/issues"
 		},
 		author: {
 			name: "Jacob V. B. Haap",
 			url: "https://iacobus.xyz/"
 		},
 		keywords: [
-			"deterministic",
-			"pseudorandom",
-			"seed",
-			"biographic",
-			"entropy"
+			"crypto",
+			"prng",
+			"drbg"
 		]
 	},
 	postBuild() {
