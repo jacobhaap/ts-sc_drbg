@@ -2,7 +2,7 @@ stages:
   - check
 
 check:
-  image: denoland/deno:2.5.6
+  image: denoland/deno:2.6.5
   stage: check
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
