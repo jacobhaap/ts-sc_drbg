@@ -25,7 +25,7 @@ export function mix<T extends number | bigint>(
 	// Allocate buffers for round, element positions, and tweak
 	const index = new Uint8Array(encoder.byteSize);
 	const pos = new Uint8Array(encoder.byteSize);
-	const tweak = new Uint8Array(shake256.outputLen);
+	const tweak = new Uint8Array(h.outputLen);
 	// Apply rounds of mixing
 	for (let i = 0; i < rounds; i++) {
 		// Create info from round number, expand PRK into mixing key
